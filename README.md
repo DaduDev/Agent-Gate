@@ -1,4 +1,4 @@
-# agent-gate
+# Agent-Gate
 
 A standalone async Python control plane at the AI agent tool / MCP execution boundary.
 
