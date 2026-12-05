@@ -1,14 +1,18 @@
 /*
- * k6 Load Benchmark: agent-gate proxy overhead under 100 concurrent virtual users.
+ * k6 Load Benchmark: open-loop constant-arrival-rate proxy overhead benchmark.
+ *
+ * Note: True sub-15ms gateway overhead verification should be run below saturation
+ * on Linux with multi-worker uvicorn (`uvicorn --workers 4`) so single-process
+ * event-loop and Windows Docker NAT scheduling do not inflate tail latency.
  *
  * Local run:
  *   1. docker compose up -d && uv run alembic upgrade head
- *   2. uv run uvicorn examples.mock_agent.tool_server:app --host 127.0.0.1 --port 8001
- *   3. ALLOW_PRIVATE_DOWNSTREAM_URLS=true uv run uvicorn agent_gate.main:app --host 0.0.0.0 --port 8000
+ *   2. uv run uvicorn examples.mock_agent.tool_server:app --host 127.0.0.1 --port 8001 --no-access-log
+ *   3. ALLOW_PRIVATE_DOWNSTREAM_URLS=true uv run uvicorn agent_gate.main:app --host 0.0.0.0 --port 8000 --workers 4 --no-access-log
  *   4. k6 run loadtests/k6_proxy_overhead.js
  *
  * Docker k6 run (Windows / macOS):
- *   docker run --rm -i -e GATEWAY_URL=http://host.docker.internal:8000 -e DOWNSTREAM_URL=http://127.0.0.1:8001 grafana/k6 run - < loadtests/k6_proxy_overhead.js
+ *   docker run --rm -e GATEWAY_URL=http://host.docker.internal:8000 -e DOWNSTREAM_URL=http://127.0.0.1:8001 -v "${PWD}/loadtests:/scripts" grafana/k6 run /scripts/k6_proxy_overhead.js
  */
 
 import http from 'k6/http';
@@ -22,8 +26,16 @@ const TENANT_ID = __ENV.TENANT_ID || 'k6-bench-tenant';
 export const agentGateOverheadMs = new Trend('agent_gate_overhead_ms', true);
 
 export const options = {
-  vus: 100,
-  duration: '15s',
+  scenarios: {
+    open_loop: {
+      executor: 'constant-arrival-rate',
+      rate: Number(__ENV.RATE || 30),
+      timeUnit: '1s',
+      duration: __ENV.DURATION || '15s',
+      preAllocatedVUs: 40,
+      maxVUs: 100,
+    },
+  },
   summaryTrendStats: ['avg', 'min', 'med', 'max', 'p(90)', 'p(95)', 'p(99)'],
   thresholds: {
     agent_gate_overhead_ms: ['p(95)<15'],

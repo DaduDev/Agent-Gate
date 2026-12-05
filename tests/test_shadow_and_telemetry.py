@@ -259,6 +259,12 @@ async def test_shadow_canary_stubs_writes_and_computes_diff(
                 assert len(summary["stubbed_writes"]) == 1
                 assert summary["stubbed_writes"][0]["tool_name"] == "apply_mutation"
                 assert summary["stubbed_writes"][0]["step_index"] == 1
+                assert isinstance(summary["live_read_latency_ms"], float)
+                assert isinstance(summary["shadow_read_latency_ms"], float)
+                assert summary["read_only_latency_delta_ms"] == (
+                    summary["shadow_read_latency_ms"] - summary["live_read_latency_ms"]
+                )
+                assert "read_only_latency_delta_ms" in summary["latency_delta_note"]
 
                 # Expected write stub on step 1 must NOT pollute step_diffs; only step 0 drifted.
                 assert len(summary["step_diffs"]) == 1

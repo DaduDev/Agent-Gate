@@ -170,6 +170,19 @@ async def compute_trajectory_diff(
     )
     latency_delta_ms = shadow_latency_ms - live_latency_ms
 
+    stubbed_tool_names = {inv.tool_name for inv in shadow_invocations if inv.decision == "stubbed"}
+    live_read_latency_ms = sum(
+        inv.gateway_overhead_ms + (inv.upstream_latency_ms or 0.0)
+        for inv in live_invocations
+        if inv.decision != "stubbed" and inv.tool_name not in stubbed_tool_names
+    )
+    shadow_read_latency_ms = sum(
+        inv.gateway_overhead_ms + (inv.upstream_latency_ms or 0.0)
+        for inv in shadow_invocations
+        if inv.decision != "stubbed" and inv.tool_name not in stubbed_tool_names
+    )
+    read_only_latency_delta_ms = shadow_read_latency_ms - live_read_latency_ms
+
     diff_summary: dict[str, Any] = {
         "live_tool_sequence": live_tool_sequence,
         "shadow_tool_sequence": shadow_tool_sequence,
@@ -178,6 +191,13 @@ async def compute_trajectory_diff(
         "step_count_delta": step_count_delta,
         "cost_delta_micros": cost_delta_micros,
         "latency_delta_ms": latency_delta_ms,
+        "live_read_latency_ms": live_read_latency_ms,
+        "shadow_read_latency_ms": shadow_read_latency_ms,
+        "read_only_latency_delta_ms": read_only_latency_delta_ms,
+        "latency_delta_note": (
+            "Total latency_delta_ms is informational only because shadow writes are stubbed; "
+            "use read_only_latency_delta_ms for apples-to-apples latency comparison."
+        ),
     }
 
     diff_row = ShadowDiff(
