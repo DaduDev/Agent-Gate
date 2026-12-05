@@ -67,6 +67,11 @@ class ToolPolicy(Base):
         default=5,
         server_default=text("5"),
     )
+    max_budget_micros: Mapped[int | None] = mapped_column(
+        BigInteger,
+        nullable=True,
+        default=None,
+    )
     param_schema: Mapped[dict[str, Any]] = mapped_column(
         JSONB,
         nullable=False,
@@ -82,7 +87,7 @@ class ToolPolicy(Base):
 
 
 class ToolInvocation(Base):
-    """Audit and idempotency ledger entry for every tool invocation."""
+    """Append-only audit ledger entry for every tool invocation."""
 
     __tablename__ = "tool_invocations"
     __table_args__ = (
@@ -91,15 +96,11 @@ class ToolInvocation(Base):
             name="ck_tool_invocations_mode",
         ),
         CheckConstraint(
-            "decision IN ('allow', 'deny', 'stubbed', 'pending_approval', 'circuit_open')",
+            "decision IN ("
+            "'allow', 'deny', 'stubbed', 'pending_approval', "
+            "'circuit_open', 'replay_cached', 'upstream_error'"
+            ")",
             name="ck_tool_invocations_decision",
-        ),
-        Index(
-            "uq_live_idempotency",
-            "tenant_id",
-            "idempotency_key",
-            unique=True,
-            postgresql_where=text("idempotency_key IS NOT NULL AND mode = 'live'"),
         ),
         Index(
             "idx_invocations_run_step",
@@ -120,6 +121,7 @@ class ToolInvocation(Base):
     mode: Mapped[str] = mapped_column(Text, nullable=False)
     tool_name: Mapped[str] = mapped_column(Text, nullable=False)
     idempotency_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    args_sha256: Mapped[str | None] = mapped_column(Text, nullable=True)
     args_redacted: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     decision: Mapped[str] = mapped_column(Text, nullable=False)
     deny_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -137,6 +139,53 @@ class ToolInvocation(Base):
         DateTime(timezone=True),
         nullable=False,
         server_default=func.now(),
+    )
+
+
+class IdempotencyRecord(Base):
+    """Claim-first PostgreSQL idempotency state for live write/admin executions."""
+
+    __tablename__ = "idempotency_records"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('in_progress', 'completed')",
+            name="ck_idempotency_records_status",
+        ),
+        UniqueConstraint(
+            "tenant_id",
+            "idempotency_key",
+            name="uq_idempotency_tenant_key",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+    tenant_id: Mapped[str] = mapped_column(Text, nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(Text, nullable=False)
+    tool_name: Mapped[str] = mapped_column(Text, nullable=False)
+    args_sha256: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    claim_token: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    upstream_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    response_payload: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    locked_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
     )
 
 

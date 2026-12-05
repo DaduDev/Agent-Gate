@@ -69,13 +69,27 @@ def canonicalize_args_sha256(args: dict[str, Any]) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def build_budget_key(tenant_id: str) -> str:
+def build_budget_key(tenant_id: str, mode: str = "live") -> str:
     """Build the Redis key for a tenant's fixed-window budget counter."""
+    if mode not in ("live", "shadow"):
+        raise ValueError(f"Unsupported mode: {mode!r}")
+    if mode == "shadow":
+        return f"ag:{{{tenant_id}}}:shadow:budget"
     return f"ag:{{{tenant_id}}}:budget"
 
 
-def build_loop_key(tenant_id: str, run_id: str, tool_name: str, args_sha256: str) -> str:
+def build_loop_key(
+    tenant_id: str,
+    run_id: str,
+    tool_name: str,
+    args_sha256: str,
+    mode: str = "live",
+) -> str:
     """Build the Redis key for identical-call loop detection within a tenant and run."""
+    if mode not in ("live", "shadow"):
+        raise ValueError(f"Unsupported mode: {mode!r}")
+    if mode == "shadow":
+        return f"ag:{{{tenant_id}}}:shadow:loop:{run_id}:{tool_name}:{args_sha256}"
     return f"ag:{{{tenant_id}}}:loop:{run_id}:{tool_name}:{args_sha256}"
 
 
@@ -123,6 +137,7 @@ class CircuitBreaker:
         cost_micros: int,
         max_budget_micros: int,
         max_loop_calls: int,
+        mode: str = "live",
         budget_ttl_seconds: int | None = None,
         loop_ttl_seconds: int | None = None,
     ) -> CircuitBreakerResult:
@@ -136,8 +151,8 @@ class CircuitBreaker:
 
         normalized_access = AccessLevel(access_level)
         args_sha = canonicalize_args_sha256(args)
-        budget_key = build_budget_key(tenant_id)
-        loop_key = build_loop_key(tenant_id, run_id, tool_name, args_sha)
+        budget_key = build_budget_key(tenant_id, mode=mode)
+        loop_key = build_loop_key(tenant_id, run_id, tool_name, args_sha, mode=mode)
         effective_budget_ttl = (
             budget_ttl_seconds if budget_ttl_seconds is not None else self._budget_ttl_seconds
         )
